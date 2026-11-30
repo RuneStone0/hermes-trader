@@ -403,6 +403,30 @@ def test_regime_vol_spike_wins_over_structure_and_cboe_preferred():
 
 
 @test
+def test_regime_text_names_a_non_index_vix_source():
+    """A proxy VIX must never print as a bare index level.
+
+    CBOE 403'd continuously from 2026-11-20, so "VIX 21.4" in every prompt was
+    VIXY's adjusted ETF price. The text has to say so, and must stay <= 200 chars
+    with and without the 5-session change.
+    """
+    base = {"label": "trend_down", "spy_last": 728.35, "spy_sma20": 738.4,
+            "spy_sma200": 730.96, "breadth_pct": 54.5, "spy_atr_pctile_1y": 99.2}
+
+    proxy = dict(base, vix=21.4, vix_source="vixy", vix_chg_5d_pct=-6.35)
+    text = mc._human_regime(proxy)
+    assert "VIXY proxy" in text and "21.4" in text and "-6.3% 5d" in text, text
+    assert len(text) <= 200, text
+
+    proxy_no_chg = dict(base, vix=21.4, vix_source="vixy", vix_chg_5d_pct=None)
+    assert "VIXY proxy" in mc._human_regime(proxy_no_chg)
+
+    index = dict(base, vix=21.4, vix_source="cboe", vix_chg_5d_pct=-6.35)
+    text = mc._human_regime(index)
+    assert "proxy" not in text.lower() and "(-6.3% 5d)" in text, text
+
+
+@test
 def test_regime_never_raises_and_fails_to_chop():
     client = FakeClient(boom=True)
     reg = mc.regime(client)

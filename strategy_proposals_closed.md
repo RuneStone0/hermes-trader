@@ -702,6 +702,48 @@ argues for keeping the sleeve's size, not for changing its config.
 **Falsifier:** if a like-for-like replay (same window, same fill convention) puts
 the deployed config below the champion on BOTH halves, the switch is real.
 
+## 31. "The VIX number in every bot prompt is the VIX index"
+
+**VERDICT: REFUTED 2026-11-30. It is VIXY's adjusted ETF price, and has been since
+2026-11-20 14:31.** `market_ctx._vix` prefers the CBOE JSON and falls back to VIXY;
+CBOE returned HTTP 403 on every call from 2026-11-20 (14 logged failures on 11-20,
+14 on 11-23, 13 on 11-24, 15 on 11-25, 7 on 11-27), so `vix_source='vixy'` and the
+"VIX 21.4" in the digest is exactly VIXY's 2026-11-27 close. No substitute index is
+reachable from the container (FRED VIXCLS read timeout, stooq 404, Yahoo 429, all
+with working TLS). The level test (`vix >= 28`) is therefore a dollar line on a
+split- and decay-adjusted ETF series: it is true on 1,402 of 1,594 session-days
+since 2020-07 (88.0%) and its scale drifts with every reverse split (range 16.02 to
+2,078), so it has no stable meaning as a VIX threshold.
+
+Deployed: the human regime text names the source ("VIX 21.4 (VIXY proxy, -6.3% 5d)"),
+v1.6.11. NOT deployed: removing the level branch (that is loosening a volatility
+gate) or replacing it with a percentile (needs the real index to validate against).
+Note the impact ceiling: `vol_spike` is prompt context only - nothing in
+`guards.py` or the run scripts branches on it.
+
+**Falsifier:** a reachable index series reappearing (CBOE restored or a paid feed)
+reopens the threshold question; the text fix un-does itself automatically when
+`vix_source` returns `cboe`.
+
+## 32. "Cutting YOLO's max_concurrent_positions from 4 to 3 caps correlated exposure"
+
+**VERDICT: MEASURED 2026-11-30, NO. A slot cap is a position-count cap, not a
+factor cap.** YOLO's live book (XLP + XLU + TLT, all bought in the same risk-off
+bid) has pairwise 30-day daily-return correlations of +0.63 / +0.46 / +0.40, mean
+**+0.50**, which by N_eff = k/(1 + (k-1)rho) is **1.51 independent bets out of 3
+slots** (+0.44 / 1.60 at 60d). The 18-symbol universe's mean pairwise rho is +0.42,
+so the book is more concentrated than a random 3-name draw. Three correlated 2%-risk
+positions is ~3% of equity on one macro bet, not three independent 2% bets.
+
+The 2026-11-25 auto-apply (4 -> 3) therefore stands as a reversible exposure cut and
+nothing more; it must not be cited as having addressed correlation. A correlation
+gate is NOT deployed - it needs a replay of the concurrent-entry clustering on the
+55 closed entries, which does not exist yet.
+
+**Falsifier:** replay the 55 entries with a correlation-aware cap; if R and max
+drawdown are no better than the slot cap alone, slot count is not the lever and
+this item closes.
+
 ---
 
 Settled findings are also mirrored at

@@ -785,6 +785,14 @@ def _label(reg: dict, spy_sma50_rising: bool | None = None) -> str:
       'vol_spike'  VIX >= 28  OR  VIX rose >= 25% over 5 sessions. Checked FIRST:
                    a spike overrides structure — the bots' stops get swept in
                    that state regardless of which side of the 50d SPY sits.
+                   CAVEAT (measured 2026-11-30): the >= 28 branch assumes an
+                   INDEX source. When CBOE 403s the value is VIXY's adjusted
+                   PRICE, and a fixed dollar threshold on a decaying,
+                   split-scaled ETF is not a VIX threshold (it fired on 1,402 of
+                   1,594 session-days since 2020-07, i.e. 88%). The branch is
+                   left in place rather than removed - deleting a vol gate is
+                   loosening risk - but the human text now names the proxy so
+                   no reader mistakes it for the index.
       'trend_up'   SPY above BOTH its 20d and 50d SMA AND the 50d SMA is rising.
       'trend_down' SPY below BOTH and the 50d SMA is falling.
       'chop'       everything else. This is the one that matters: the
@@ -832,8 +840,20 @@ def _human_regime(reg: dict) -> str:
         parts.append(f"breadth {reg['breadth_pct']:.0f}%")
     if reg.get("vix") is not None:
         vix_seg = f"VIX {reg['vix']:.1f}"
-        if reg.get("vix_chg_5d_pct") is not None:
-            vix_seg += f" ({reg['vix_chg_5d_pct']:+.1f}% 5d)"
+        chg = reg.get("vix_chg_5d_pct")
+        # NAME THE SOURCE when it is not the index. The CBOE JSON feed has 403'd
+        # since 2026-11-20, so every bot has been reading VIXY's split- and
+        # decay-adjusted PRICE in this slot: an ETF price whose scale drifts, not
+        # a VIX level (it ranged 16.02 -> 2,078 over 2020-07..2026-11). Printing
+        # it as a bare "VIX" told every prompt a false precision - and the
+        # vol_spike level test (>= 28) has no stable meaning on that series.
+        proxy = reg.get("vix_source") not in (None, "cboe")
+        if proxy and chg is not None:
+            vix_seg += f" (VIXY proxy, {chg:+.1f}% 5d)"
+        elif proxy:
+            vix_seg += " (VIXY proxy)"
+        elif chg is not None:
+            vix_seg += f" ({chg:+.1f}% 5d)"
         parts.append(vix_seg)
     if reg.get("spy_atr_pctile_1y") is not None:
         parts.append(f"ATR%ile {reg['spy_atr_pctile_1y']:.0f}")
