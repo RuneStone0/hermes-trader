@@ -744,6 +744,55 @@ gate is NOT deployed - it needs a replay of the concurrent-entry clustering on t
 drawdown are no better than the slot cap alone, slot count is not the lever and
 this item closes.
 
+## 33. "The three accounts beat SPY buy-and-hold by 3.5-5.6 points, so the system has an edge"
+
+**VERDICT: REFUTED 2026-12-07. It is exposure, not alpha.** Time-weighted gross
+notional over starting equity, measured over each account's own live window:
+
+| account | return | SPY, same window | delta | exposure | beta predicted | excess |
+|---|---|---|---|---|---|---|
+| daily | -0.48% | -4.39% | +3.91pp | 3.3% | -0.14% | **-0.34pp** |
+| weekly | +0.86% | -1.61% | +2.47pp | 35.9% | -0.58% | **+1.44pp** (n=4) |
+| yolo | -0.75% | -4.28% | +3.53pp | 17.4% | -0.75% | **-0.00pp** |
+
+YOLO's whole result is its market exposure: 17.4% x -4.28% = -0.75% predicted, and
+it returned -0.75%. The daily account lost 0.34pp against its own exposure. In the
+opposite tape the same books would have "underperformed by 3-4pp" while doing nothing
+wrong. The digest now prints this table every week (`== VS SPY + EXPOSURE + RISK $ ==`).
+
+**Part 2, how to read the two ledgers.** YOLO's R ledger is POSITIVE (+3.01R over 59
+closes) while its dollar ledger is NEGATIVE (-$89.17), and both are indistinguishable
+from zero. Mechanism: risk per trade ran $2.94-$52.24 (median $9.27 = 0.093% of a
+$10k account, 22x below the 2% cap) and that size is uncorrelated with outcome
+(Spearman risk$ vs R = -0.017, notional vs R = -0.235, n=59). Losers averaged $17.64
+of loss per R against winners' $12.55 of gain per R, so the dollar sign flipped on
+sizing noise, not on a change in the edge. At the same +3.01R and 2% risk the ledger
+would have been +$602 (+6.0%) inside a +/-34% band, which is exactly why size stays
+small until the CI clears zero.
+
+**Falsifier:** a month with materially higher exposure that still produces positive
+excess (above +2pp) would show the books add something over beta; re-measure then.
+
+## 34. "daily_breakout has not traded in two weeks, so its scan is broken" and "mr_rsi2 trades far less often than its own rule"
+
+**VERDICT: BOTH REFUTED 2026-12-07.**
+
+`daily_breakout` is alive: `breakout.log` prints "no 20-day-high closes across 14
+symbols; closest: TLT -0.22%, XLP -1.28%, XLU -1.79%", so one session came within
+0.22% of a signal. In an 82%-bearish tape with SPY below its 20d and 200d a 20-day-high
+trigger is legitimately near-silent. The pre-registered falsifier (10 runs with no
+signal while a replay finds one) did NOT fire.
+
+`mr_rsi2` shows no drift: replaying `mr_run.signal()` over the 18-symbol universe on
+real daily closes from 2026-09-21 gives **20 rule-signal symbol-days = 8 distinct dip
+episodes** against **9 live entries**. The rule is simply rare (0.8 episodes/week).
+One episode was vetoed by the advisor (XLY 11-16 and 11-17); the rule's own exit
+(close > SMA5) would have booked **+0.37R** on 11-18 (entry 117.15, exit 119.19, stop
+111.65). n=1: an illustration, not evidence against the veto.
+
+**Falsifier:** a replay window where rule-signal episodes exceed live entries plus
+vetoes would reopen the drift question.
+
 ---
 
 Settled findings are also mirrored at
