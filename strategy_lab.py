@@ -316,18 +316,38 @@ def _slice(bars, start, end=None):
 # --------------------------------------------------------------------------- #
 # search space
 # --------------------------------------------------------------------------- #
-def space(family, hold_lo, hold_hi):
+def space(family, hold_lo, hold_hi, shorts=False):
+    """Grid of candidate params.
+
+    shorts=True emits only the short-enabled variant of each point, tagged
+    allow_short=True. Tagging rather than adding a dimension keeps the
+    long-only keys already in the ledger distinct: key_of() hashes the params
+    dict, so a tagged config hashes differently from the untagged one and no
+    existing result is shadowed or re-tested.
+    """
     holds = sorted({h for h in (3, 5, 10, 15, 20, 30) if hold_lo <= h <= hold_hi})
+
+    def _side(d):
+        if shorts:
+            d = dict(d)
+            d["allow_short"] = True
+        return d
+
     if family == "pullback":
         for sma_n, band, stop_atr, tgt_atr, hold in itertools.product(
                 (50, 100, 150), (0.5, 1.0, 1.5), (1.0, 1.5, 2.0), (1.5, 2.5), holds):
-            yield {"sma_n": sma_n, "band": band, "stop_atr": stop_atr,
-                   "tgt_atr": tgt_atr, "max_hold": hold}
+            yield _side({"sma_n": sma_n, "band": band, "stop_atr": stop_atr,
+                         "tgt_atr": tgt_atr, "max_hold": hold})
     elif family == "breakout":
         for n, stop_atr, tgt_atr, hold in itertools.product(
                 (20, 55, 100), (1.5, 2.0, 3.0), (0, 2.0, 4.0), holds):
-            yield {"n": n, "stop_atr": stop_atr, "tgt_atr": tgt_atr, "max_hold": hold}
+            yield _side({"n": n, "stop_atr": stop_atr, "tgt_atr": tgt_atr, "max_hold": hold})
     elif family == "rsi2":
+        # strat_rsi2 emits longs only, so allow_short changes nothing here.
+        # Emitting the same grid tagged would double the ledger with identical
+        # results under different keys, so the short pass skips this family.
+        if shorts:
+            return
         for x, y, sma_n, stop_atr, hold in itertools.product(
                 (5, 10, 15), (200,), (100, 200), (1.5, 2.0), holds):
             yield {"x": x, "y": y, "sma_n": sma_n, "stop_atr": stop_atr,
@@ -337,8 +357,8 @@ def space(family, hold_lo, hold_hi):
                 (10, 20, 50), (100, 200), (2.0, 3.0), holds):
             if fast >= slow:
                 continue
-            yield {"fast": fast, "slow": slow, "stop_atr": stop_atr,
-                   "tgt_atr": 0, "max_hold": hold}
+            yield _side({"fast": fast, "slow": slow, "stop_atr": stop_atr,
+                         "tgt_atr": 0, "max_hold": hold})
 
 
 def key_of(profile, family, p):
@@ -435,6 +455,9 @@ def main():
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--rank-only", action="store_true",
                     help="re-rank the existing ledger, test nothing new")
+    ap.add_argument("--shorts", action="store_true",
+                    help="search the short-enabled variant of the grid "
+                         "(families that cannot short are skipped)")
     args = ap.parse_args()
 
     if args.rank_only:
@@ -474,7 +497,7 @@ def main():
     done = tested_keys()
     candidates = []
     for fam in prof["families"]:
-        for p in space(fam, *prof["max_hold"]):
+        for p in space(fam, *prof["max_hold"], shorts=args.shorts):
             k = key_of(args.profile, fam, p)
             if k not in done:
                 candidates.append((fam, p, k))
