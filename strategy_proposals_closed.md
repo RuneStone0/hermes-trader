@@ -793,6 +793,62 @@ One episode was vetoed by the advisor (XLY 11-16 and 11-17); the rule's own exit
 **Falsifier:** a replay window where rule-signal episodes exceed live entries plus
 vetoes would reopen the drift question.
 
+## 35. "WEEKLY runs a 1.94-ATR stop against a configured 1.0, so the sleeve is not trading its own rule" and "stop distance needs new instrumentation"
+
+**VERDICT: FALSIFIED 2026-12-14. The stop geometry is exact; the METRIC was
+reading a stale ATR.** Both `r_telemetry.stop_atr` (the digest's
+`median_stop_atr`) and `yolo_run._stop_atr_ratio` (the live `min_stop_atr=1.0`
+gate) call `client.bars(limit=60, start=entry-120d, end=entry+2d)`. With `start`
+set, the free IEX tier returns bars ascending and truncates to the FIRST `limit`
+bars of the window, so 60 bars over a 122-day window is the OLDEST 60: an ATR
+measured ~25 sessions BEFORE the trade (caught by recomputing with a window that
+reaches the entry day).
+
+Recomputed against real bars, n=17 across both fixed-geometry sleeves:
+
+| sleeve | designed stop | stored median | recomputed median | per-trade ratio |
+|---|---|---|---|---|
+| portfolio_pullback | 1.5 ATR | 1.942 | **1.510** | 1.001 (0.99-1.03) |
+| mr_rsi2 | 2.5 ATR | 2.743 | **2.497** | 0.999 |
+
+The digest's 1.94 was a stale-window artifact and the "configured 1.0" it was
+compared with is the dead `weekly_pullback` knob (`config.WEEKLY`), not the live
+sleeve's 1.5. Both sleeves place the stop exactly at their design distance.
+
+Impact of the same bug on the live gate, bounded: 24 gate-era YOLO entries
+recompute to a true `stop_atr` of 1.073 minimum against the 1.0 floor, so **no
+entry would have been rejected differently**; the stored reading is biased high
+while ATR rises (median 1.583 stored vs 1.514 true, n=56), i.e. the gate read
+lenient, never strict. The live evidence that motivated the gate (sub-1.0-ATR
+entries) is the 5 earliest trades (2026-09-08..10, ids 2-6, no `entry_time`);
+the 7,801-entry mechanical sweep that sets the 1.0 level is unaffected.
+
+Fixed in v1.6.12: `alpaca_rest.bars()` over-requests for a bounded
+(`start`+`end`) window too and slices the tail back to `limit`; start-only
+callers (`market_ctx` 5Min, the `daily_run` ORB window) are deliberately
+unchanged. `tests/test_bars_window.py` pins all three paths. All 74 closed
+trades' `stop_atr` were recomputed from real bars (backup:
+`/data/trading/backups/stop_atr_pre_2026-12-14.json`).
+
+**Falsifier:** a per-trade recompute on a fresh window that returns a
+realized/configured ratio outside 0.95-1.05 on either sleeve would re-open the
+geometry question; a pre-fix digest row reproducing 1.94 against a fixed-ATR
+window would mean the window is still truncated.
+
+## 36. "Audit MIN_NET_RR at its live 0.5: a floor that requires a 66.7% hit rate while the books run 40-46%"
+
+**VERDICT: CLOSED 2026-12-14 by its own falsifier. The floor is inert.** The
+proposal's falsifier was "fewer than 5 of the last 60 closes have entry net RR
+below 1.0". Measured over all 89 trades ever recorded: minimum `rr_planned` is
+**1.5** (daily_orb), mr_rsi2 1.6, portfolio_pullback 1.667, yolo 1.78 to 2.27
+(3 rows NULL). Zero trades with a planned net RR below 1.0, and no event in the
+whole history mentions the gate rejecting anything. The break-even-hit-rate
+argument describes a band this book has never traded. MIN_NET_RR stays at 0.5;
+no size, entry or target change follows from it.
+
+**Falsifier:** the first trade or reported rejection anywhere below a planned
+1.0 net RR reopens the band question with a real population.
+
 ---
 
 Settled findings are also mirrored at
