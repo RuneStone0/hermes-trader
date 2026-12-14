@@ -246,24 +246,44 @@ class AlpacaClient:
         # The free IEX data tier returns an empty first page (bars: null) for
         # limit-only requests — back-compute a start date far enough back to
         # cover `limit` bars when neither start nor end is given.
-        if start is None and end is None and limit:
+        #
+        # Second free-tier quirk (the one that bites): with `start` set, the API
+        # returns bars in ASCENDING order and truncates to the FIRST `limit` bars
+        # of the window — so a window holding more bars than `limit` silently
+        # drops the MOST RECENT data and every indicator runs on stale closes.
+        # When `end` is ALSO given the caller is asking for a bounded historical
+        # window, and `limit` was a bar-count hint, not the answer size: e.g.
+        # r_telemetry/yolo_run asked for 60 daily bars over a 122-day window and
+        # got the OLDEST 60, i.e. an ATR measured ~25 sessions BEFORE the entry.
+        # That made `trades.stop_atr` read 1.94 against a designed 1.5 and the
+        # live min_stop_atr gate compare against a month-old ATR (caught
+        # 2026-12-14). So over-request to cover the whole window and slice the
+        # tail back to `limit` below.
+        if limit:
             bars_per_day = {
                 "1Min": 390, "5Min": 78, "15Min": 26, "30Min": 13, "1Hour": 7,
                 "1Day": 1,
             }.get(timeframe, 1)
-            trading_days = (limit + bars_per_day - 1) // bars_per_day
-            calendar_days = int(trading_days * 1.7) + 3  # weekends/holidays + margin
-            start = (datetime.now(timezone.utc) - timedelta(days=calendar_days)).strftime("%Y-%m-%d")
-            # Second free-tier quirk: with `start` set, the API returns bars in
-            # ascending order and truncates to the FIRST `limit` bars of the
-            # window — so a window holding more bars than `limit` silently drops
-            # the MOST RECENT data (indicators then run on stale closes). The
-            # margin above makes the window ~1.2x `limit`, so over-request until
-            # the whole window fits, then slice the tail back to `limit` below.
-            req_limit = min(
-                10000,
-                int(calendar_days * 0.72 * bars_per_day) + bars_per_day + 5,
-            )
+            auto = start is None and end is None
+            if auto:
+                trading_days = (limit + bars_per_day - 1) // bars_per_day
+                calendar_days = int(trading_days * 1.7) + 3  # weekends/holidays + margin
+                start = (datetime.now(timezone.utc) - timedelta(days=calendar_days)).strftime("%Y-%m-%d")
+            elif end:
+                try:
+                    _e = datetime.strptime(end, "%Y-%m-%d").date()
+                    _s = (datetime.strptime(start, "%Y-%m-%d").date() if start
+                          else datetime.now(timezone.utc).date() - timedelta(days=int(limit / bars_per_day * 1.7) + 3))
+                    calendar_days = max(1, (_e - _s).days)
+                except (TypeError, ValueError):
+                    calendar_days = None
+            else:
+                calendar_days = None      # start-only: served forward from `start`
+            if calendar_days is not None:
+                need = int(calendar_days * 0.72 * bars_per_day) + bars_per_day + 5
+                req_limit = min(10000, max(limit, need))
+            else:
+                req_limit = limit
         else:
             req_limit = limit
 
