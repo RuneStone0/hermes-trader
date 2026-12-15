@@ -361,6 +361,43 @@ def space(family, hold_lo, hold_hi, shorts=False):
                          "tgt_atr": 0, "max_hold": hold})
 
 
+def sample_config(family, rng):
+    """Draw one config from the continuous ranges the grid was cut from.
+
+    space() enumerates a finite grid; once every point is in the ledger there
+    is nothing left to test and the job logs "0 untested, evaluating 0" (46
+    consecutive runs by 2026-12-13). These draws are continuous, so the search
+    never runs out; allow_short is drawn too, so shorts stay in the mix. A draw
+    that repeats an earlier config is still recognised by key_of and skipped.
+    """
+    short = {"allow_short": True} if rng.random() < 0.5 else {}
+    hold = rng.randint(3, 40)
+    if family == "pullback":
+        return dict({"sma_n": rng.choice([20, 30, 50, 75, 100, 150, 200]),
+                     "band": round(rng.uniform(0.3, 2.5), 2),
+                     "stop_atr": round(rng.uniform(0.8, 4.0), 2),
+                     "tgt_atr": round(rng.uniform(1.0, 5.0), 2),
+                     "max_hold": hold}, **short)
+    if family == "breakout":
+        return dict({"n": rng.choice([10, 20, 35, 55, 75, 100, 150]),
+                     "stop_atr": round(rng.uniform(0.8, 4.0), 2),
+                     "tgt_atr": round(rng.choice([0, rng.uniform(1.0, 6.0)]), 2),
+                     "max_hold": hold}, **short)
+    if family == "trend":
+        fast = rng.choice([5, 10, 20, 30, 50])
+        slow = rng.choice([s for s in (50, 100, 150, 200) if s > fast])
+        return dict({"fast": fast, "slow": slow,
+                     "stop_atr": round(rng.uniform(0.8, 4.0), 2),
+                     "tgt_atr": 0, "max_hold": hold}, **short)
+    if family == "rsi2":
+        return {"x": rng.choice([3, 5, 7, 10, 15, 20]),
+                "y": rng.choice([100, 150, 200]),
+                "sma_n": rng.choice([50, 100, 150, 200]),
+                "stop_atr": round(rng.uniform(0.8, 4.0), 2),
+                "tgt_atr": 0, "max_hold": hold}
+    return None
+
+
 def key_of(profile, family, p):
     raw = json.dumps([profile, family, p], sort_keys=True)
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
@@ -501,6 +538,23 @@ def main():
             k = key_of(args.profile, fam, p)
             if k not in done:
                 candidates.append((fam, p, k))
+    if not candidates:
+        # The enumerated grid is finite. Once every point is in the ledger the
+        # job has nothing to test, yet it still exits 0 and logs "tested 0,
+        # passed 0" every run: success-shaped idleness. Draw continuously from
+        # the same ranges instead, so there is always something left to test.
+        for _ in range(args.iterations * 8):
+            if len(candidates) >= args.iterations * 2:
+                break
+            fam = rng.choice(prof["families"])
+            p = sample_config(fam, rng)
+            if p is None:
+                continue
+            k = key_of(args.profile, fam, p)
+            if k not in done:
+                candidates.append((fam, p, k))
+        print(f"[lab] enumerated grid exhausted, drew {len(candidates)} configs "
+              f"from the continuous ranges")
     rng.shuffle(candidates)
     print(f"[lab] {len(candidates)} untested configs available, "
           f"evaluating {min(args.iterations, len(candidates))}")
